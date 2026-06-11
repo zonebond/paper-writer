@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>砚台 · AI 写作工坊</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;600;700;900&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✒️</text></svg>" />
+</head>
+<body>
+  <!-- ============ 左栏:文档库 ============ -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-head">
+      <h1 class="brand">
+        <span class="brand-mark">✒️</span>
+        <span class="brand-text">砚台<small>AI 写作工坊</small></span>
+        <span class="demo-badge" id="demo-badge" hidden>DEMO</span>
+      </h1>
+      <button class="btn btn-primary btn-block" id="btn-new-doc">
+        <span class="btn-icon">＋</span> 新建文档
+      </button>
+    </div>
+
+    <div class="sidebar-label">我的文档</div>
+    <nav class="doc-list" id="doc-list" aria-label="文档列表"></nav>
+
+    <div class="sidebar-foot">
+      <span class="key-status" id="key-status"><i class="dot"></i> 检查服务中…</span>
+    </div>
+  </aside>
+
+  <!-- ============ 中栏:编辑器 ============ -->
+  <main class="editor-pane">
+    <header class="editor-toolbar">
+      <div class="toolbar-group">
+        <button class="tool-btn" data-action="continue" title="接着已有内容往下写(⌘/Ctrl + Enter)"><i>✍️</i>续写</button>
+        <button class="tool-btn" data-action="polish" title="改善用词与表达"><i>✨</i>润色</button>
+        <button class="tool-btn" data-action="expand" title="补充细节,扩充篇幅"><i>📐</i>扩写</button>
+        <button class="tool-btn" data-action="condense" title="压缩篇幅,保留要点"><i>✂️</i>精简</button>
+        <button class="tool-btn" data-action="proofread" title="修正错字与语病"><i>🔍</i>校对</button>
+
+        <span class="toolbar-sep"></span>
+
+        <div class="tool-combo">
+          <button class="tool-btn" data-action="translate" title="翻译选中或全文"><i>🌐</i>翻译</button>
+          <select id="translate-lang" class="tool-select" aria-label="目标语言">
+            <option value="英文">→ 英文</option>
+            <option value="中文">→ 中文</option>
+            <option value="日文">→ 日文</option>
+            <option value="法文">→ 法文</option>
+            <option value="德文">→ 德文</option>
+          </select>
+        </div>
+        <div class="tool-combo">
+          <button class="tool-btn" data-action="tone" title="转换语气风格"><i>🎭</i>改语气</button>
+          <select id="tone-style" class="tool-select" aria-label="目标语气">
+            <option value="正式严谨">正式严谨</option>
+            <option value="轻松口语">轻松口语</option>
+            <option value="温暖真诚">温暖真诚</option>
+            <option value="简洁干练">简洁干练</option>
+            <option value="文艺优美">文艺优美</option>
+          </select>
+        </div>
+
+        <span class="toolbar-sep"></span>
+
+        <button class="tool-btn" data-action="summarize" title="生成摘要"><i>📋</i>摘要</button>
+        <button class="tool-btn" data-action="outline" title="生成写作大纲"><i>🗂️</i>大纲</button>
+        <button class="tool-btn" data-action="title" title="生成备选标题"><i>🏷️</i>拟标题</button>
+      </div>
+
+      <div class="toolbar-group">
+        <button class="tool-btn tool-btn-quiet" id="btn-preview" title="Markdown 预览"><i>👁</i>预览</button>
+        <div class="dropdown">
+          <button class="tool-btn tool-btn-quiet" id="btn-export" title="导出文档"><i>⤓</i>导出</button>
+          <div class="dropdown-menu" id="export-menu" hidden>
+            <button data-export="md"><i>📄</i> Markdown(.md)</button>
+            <button data-export="txt"><i>📃</i> 纯文本(.txt)</button>
+            <button data-export="print"><i>🖨️</i> 打印 / 存为 PDF</button>
+          </div>
+        </div>
+        <button class="tool-btn tool-btn-quiet" id="btn-versions" title="版本历史"><i>🕘</i>版本</button>
+        <button class="tool-btn tool-btn-quiet btn-theme" id="btn-theme" title="切换深色模式"><i>🌓</i></button>
+        <button class="tool-btn tool-btn-accent" id="btn-compose"><i>🪄</i>AI 创作</button>
+      </div>
+    </header>
+
+    <div class="editor-body" id="editor-body">
+      <div class="editor-sheet">
+        <input type="text" class="doc-title" id="doc-title" placeholder="无标题文档" autocomplete="off" />
+        <textarea class="doc-content" id="doc-content" placeholder="在这里开始写作,或选中一段文字唤起 AI 工具…&#10;&#10;提示:点击右上角「AI 创作」,可以从一个主题直接生成全文。" spellcheck="false"></textarea>
+        <div class="doc-preview" id="doc-preview" hidden></div>
+      </div>
+    </div>
+
+    <footer class="editor-status">
+      <span id="word-count">0 字</span>
+      <span class="status-hint" id="selection-hint"></span>
+      <span class="status-right" id="save-status">已保存</span>
+    </footer>
+  </main>
+
+  <!-- ============ 右侧:AI 结果面板(滑入式) ============ -->
+  <aside class="ai-pane" id="ai-pane" aria-hidden="true">
+    <header class="ai-pane-head">
+      <span class="ai-pane-title" id="ai-pane-title">AI 结果</span>
+      <div class="ai-tabs" id="ai-tabs" hidden>
+        <button class="ai-tab active" data-tab="result">结果</button>
+        <button class="ai-tab" data-tab="diff">对比</button>
+      </div>
+      <div class="ai-pane-actions">
+        <button class="icon-btn" id="btn-ai-stop" title="停止生成" hidden>⏹</button>
+        <button class="icon-btn" id="btn-ai-close" title="关闭面板(Esc)">✕</button>
+      </div>
+    </header>
+    <div class="ai-output" id="ai-output"></div>
+    <div class="ai-output ai-diff" id="ai-diff" hidden></div>
+    <footer class="ai-pane-foot" id="ai-pane-foot" hidden>
+      <button class="btn btn-primary" id="btn-ai-replace">✓ 替换原文</button>
+      <button class="btn" id="btn-ai-insert">插入光标处</button>
+      <button class="btn" id="btn-ai-append">追加文末</button>
+      <button class="btn" id="btn-ai-copy">复制</button>
+    </footer>
+  </aside>
+
+  <!-- ============ 选区浮动工具条 ============ -->
+  <div class="selection-bar" id="selection-bar" hidden>
+    <div class="selection-quick">
+      <button data-quick="polish">✨ 润色</button>
+      <button data-quick="expand">📐 扩写</button>
+      <button data-quick="condense">✂️ 精简</button>
+      <button data-quick="translate">🌐 翻译</button>
+    </div>
+    <div class="selection-custom">
+      <input type="text" id="custom-instruction" placeholder="或下达指令:改成排比句 / 换个比喻…" />
+      <button class="btn btn-primary btn-sm" id="btn-custom-run">执行</button>
+    </div>
+  </div>
+
+  <!-- ============ AI 创作对话框 ============ -->
+  <dialog class="modal" id="compose-dialog">
+    <form method="dialog" class="modal-body" id="compose-form">
+      <h2>🪄 AI 创作</h2>
+      <p class="modal-hint">描述你想写什么,选择文体与风格,一键生成初稿。</p>
+      <label class="field">
+        <span class="field-label">写作主题 / 需求</span>
+        <textarea id="compose-topic" rows="3" placeholder="例如:写一篇关于远程办公利弊的评论文章,面向企业管理者,观点要有锐度" required></textarea>
+      </label>
+      <div class="field-row">
+        <label class="field">
+          <span class="field-label">文体</span>
+          <select id="compose-genre">
+            <option value="文章">通用文章</option>
+            <option value="评论文章">评论 / 观点</option>
+            <option value="工作报告">工作报告</option>
+            <option value="商务邮件">商务邮件</option>
+            <option value="演讲稿">演讲稿</option>
+            <option value="新闻稿">新闻稿</option>
+            <option value="散文">散文</option>
+            <option value="短篇小说">短篇小说</option>
+            <option value="社交媒体文案">社媒文案</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">篇幅</span>
+          <select id="compose-length">
+            <option value="500 字左右">短(约 500 字)</option>
+            <option value="1000 字左右" selected>中(约 1000 字)</option>
+            <option value="2000 字左右">长(约 2000 字)</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">语气</span>
+          <select id="compose-tone">
+            <option value="自然得体">自然得体</option>
+            <option value="正式严谨">正式严谨</option>
+            <option value="轻松活泼">轻松活泼</option>
+            <option value="深刻犀利">深刻犀利</option>
+            <option value="温暖真诚">温暖真诚</option>
+          </select>
+        </label>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn" id="btn-compose-cancel">取消</button>
+        <button type="submit" class="btn btn-primary">开始创作 →</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ============ 版本历史对话框 ============ -->
+  <dialog class="modal" id="versions-dialog">
+    <div class="modal-body">
+      <h2>🕘 版本历史</h2>
+      <p class="modal-hint">每次应用 AI 结果前会自动保存快照;也可以手动保存当前版本。</p>
+      <div class="version-list" id="version-list"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn" id="btn-version-save">保存当前为版本</button>
+        <button type="button" class="btn btn-primary" id="btn-versions-close">关闭</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- ============ 通用确认对话框 ============ -->
+  <dialog class="modal modal-confirm" id="confirm-dialog">
+    <div class="modal-body">
+      <h2 id="confirm-title">确认操作</h2>
+      <p class="modal-hint" id="confirm-message"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn" id="btn-confirm-cancel">取消</button>
+        <button type="button" class="btn btn-primary" id="btn-confirm-ok">确定</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- ============ Toast 通知 ============ -->
+  <div class="toast-wrap" id="toast-wrap"></div>
+
+  <!-- ============ 打印容器 ============ -->
+  <div class="print-area" id="print-area" aria-hidden="true"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
