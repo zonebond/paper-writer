@@ -94,6 +94,7 @@ function switchDoc(id) {
   const doc = activeDoc();
   els.title.value = doc.title;
   els.content.value = doc.content;
+  exitPreview();
   updateWordCount();
   renderDocList();
   persist();
@@ -111,8 +112,13 @@ function deleteDoc(id) {
 /* ===== 编辑器 ===== */
 
 function updateWordCount() {
-  const len = els.content.value.replace(/\s/g, "").length;
-  els.wordCount.textContent = `${len} 字`;
+  const text = els.content.value;
+  const len = text.replace(/\s/g, "").length;
+  const paras = text.split(/\n\s*\n/).filter((p) => p.trim()).length;
+  const minutes = Math.max(1, Math.round(len / 400)); // 中文阅读约 400 字/分钟
+  els.wordCount.textContent = len
+    ? `${len} 字 · ${paras} 段 · 约 ${minutes} 分钟读完`
+    : "0 字";
 }
 
 function touchDoc() {
@@ -196,6 +202,11 @@ const ACTION_LABELS = {
 let controller = null;     // 当前请求的 AbortController
 let lastResult = "";       // 最近一次完整生成结果
 let lastTarget = null;     // 结果应用目标:{start,end} 或 null(全文)
+let lastSource = "";       // 本次处理的原文(用于 Diff 对比)
+let lastAction = "";       // 本次动作类型
+
+// 这些动作的结果是"原文的改写",适合展示 Diff 对比
+const DIFF_ACTIONS = new Set(["polish", "expand", "condense", "proofread", "tone", "custom"]);
 
 function setBusy(busy) {
   document.querySelectorAll(".tool-btn").forEach((b) => (b.disabled = busy));
@@ -209,10 +220,14 @@ async function runAI({ action, text, option = "", instruction = "", target = nul
 
   lastResult = "";
   lastTarget = target;
+  lastSource = text;
+  lastAction = action;
   els.aiPane.hidden = false;
   els.aiPaneTitle.textContent = ACTION_LABELS[action] || "AI 结果";
   els.aiOutput.innerHTML = '<span class="cursor"></span>';
   els.aiPaneFoot.hidden = true;
+  switchAiTab("result");
+  $("#ai-tabs").hidden = true;
   setBusy(true);
 
   try {
@@ -256,7 +271,10 @@ async function runAI({ action, text, option = "", instruction = "", target = nul
     }
 
     renderOutput(lastResult, false);
-    if (lastResult.trim()) els.aiPaneFoot.hidden = false;
+    if (lastResult.trim()) {
+      els.aiPaneFoot.hidden = false;
+      if (DIFF_ACTIONS.has(action)) $("#ai-tabs").hidden = false;
+    }
   } catch (err) {
     if (err.name !== "AbortError") {
       els.aiOutput.innerHTML = `<div class="ai-error"></div>`;
@@ -360,6 +378,11 @@ function applyResult(mode) {
   const result = lastResult.trim();
   if (!result) return;
 
+  // 应用前自动保存快照,便于回退
+  if (doc.content.trim()) {
+    snapshot(`应用「${ACTION_LABELS[lastAction] || "AI"}」前`);
+  }
+
   if (mode === "replace") {
     if (lastTarget) {
       doc.content =
@@ -407,6 +430,304 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !els.aiPane.hidden && !controller) {
     closeAiPane();
   }
+});
+
+/* ===== 深色模式 ===== */
+
+const THEME_KEY = "paper-writer/theme";
+
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  localStorage.setItem(THEME_KEY, theme);
+}
+
+$("#btn-theme").addEventListener("click", () => {
+  applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+});
+
+applyTheme(localStorage.getItem(THEME_KEY) || "light");
+
+/* ===== Markdown 渲染(轻量实现,够用即可) ===== */
+
+function escapeHtml(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function mdInline(s) {
+  return s
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/\*([^*]+)\*/g, "<em>$1</em>")
+    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+}
+
+function mdToHtml(text) {
+  const lines = escapeHtml(text).split("\n");
+  const out = [];
+  let inCode = false;
+  let listType = null; // "ul" | "ol"
+  let para = [];
+
+  const flushPara = () => {
+    if (para.length) {
+      out.push(`<p>${mdInline(para.join("<br>"))}</p>`);
+      para = [];
+    }
+  };
+  const closeList = () => {
+    if (listType) {
+      out.push(`</${listType}>`);
+      listType = null;
+    }
+  };
+
+  for (const line of lines) {
+    if (line.startsWith("```")) {
+      flushPara();
+      closeList();
+      out.push(inCode ? "</code></pre>" : "<pre><code>");
+      inCode = !inCode;
+      continue;
+    }
+    if (inCode) {
+      out.push(line);
+      continue;
+    }
+
+    const h = line.match(/^(#{1,4})\s+(.*)/);
+    const ul = line.match(/^\s*[-*]\s+(.*)/);
+    const ol = line.match(/^\s*\d+[.、]\s+(.*)/);
+
+    if (h) {
+      flushPara();
+      closeList();
+      out.push(`<h${h[1].length}>${mdInline(h[2])}</h${h[1].length}>`);
+    } else if (/^\s*(---+|\*\*\*+)\s*$/.test(line)) {
+      flushPara();
+      closeList();
+      out.push("<hr>");
+    } else if (line.startsWith("&gt;")) {
+      flushPara();
+      closeList();
+      out.push(`<blockquote>${mdInline(line.replace(/^&gt;\s?/, ""))}</blockquote>`);
+    } else if (ul || ol) {
+      flushPara();
+      const type = ul ? "ul" : "ol";
+      if (listType !== type) {
+        closeList();
+        out.push(`<${type}>`);
+        listType = type;
+      }
+      out.push(`<li>${mdInline((ul || ol)[1])}</li>`);
+    } else if (!line.trim()) {
+      flushPara();
+      closeList();
+    } else {
+      para.push(line);
+    }
+  }
+  flushPara();
+  closeList();
+  if (inCode) out.push("</code></pre>");
+  return out.join("\n");
+}
+
+/* ===== Markdown 预览 ===== */
+
+const previewBtn = $("#btn-preview");
+const previewEl = $("#doc-preview");
+
+function exitPreview() {
+  previewEl.hidden = true;
+  els.content.hidden = false;
+  previewBtn.classList.remove("active");
+}
+
+previewBtn.addEventListener("click", () => {
+  if (previewEl.hidden) {
+    previewEl.innerHTML = mdToHtml(els.content.value) || '<p style="color:var(--ink-faint)">(空文档)</p>';
+    previewEl.hidden = false;
+    els.content.hidden = true;
+    previewBtn.classList.add("active");
+  } else {
+    exitPreview();
+  }
+});
+
+/* ===== 导出 ===== */
+
+const exportMenu = $("#export-menu");
+
+$("#btn-export").addEventListener("click", (e) => {
+  e.stopPropagation();
+  exportMenu.hidden = !exportMenu.hidden;
+});
+
+document.addEventListener("click", () => (exportMenu.hidden = true));
+
+function download(filename, content, mime) {
+  const blob = new Blob([content], { type: `${mime};charset=utf-8` });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+exportMenu.addEventListener("click", (e) => {
+  const mode = e.target.dataset.export;
+  if (!mode) return;
+  const doc = activeDoc();
+  const name = (doc.title || "无标题文档").replace(/[\\/:*?"<>|]/g, "_");
+
+  if (mode === "md") {
+    const body = doc.title ? `# ${doc.title}\n\n${doc.content}` : doc.content;
+    download(`${name}.md`, body, "text/markdown");
+  } else if (mode === "txt") {
+    const body = doc.title ? `${doc.title}\n\n${doc.content}` : doc.content;
+    download(`${name}.txt`, body, "text/plain");
+  } else if (mode === "print") {
+    const area = $("#print-area");
+    area.innerHTML = `<h1 class="print-title">${escapeHtml(doc.title || "无标题文档")}</h1>${mdToHtml(doc.content)}`;
+    window.print();
+  }
+  exportMenu.hidden = true;
+});
+
+/* ===== 版本快照 ===== */
+
+const MAX_VERSIONS = 20;
+
+function snapshot(label) {
+  const doc = activeDoc();
+  doc.versions ||= [];
+  // 与最近一个快照内容相同则跳过
+  if (doc.versions[0]?.content === doc.content) return;
+  doc.versions.unshift({ ts: Date.now(), label, content: doc.content });
+  if (doc.versions.length > MAX_VERSIONS) doc.versions.length = MAX_VERSIONS;
+  persist();
+}
+
+function renderVersions() {
+  const doc = activeDoc();
+  const list = $("#version-list");
+  const versions = doc.versions || [];
+  if (versions.length === 0) {
+    list.innerHTML = '<div class="version-empty">暂无版本快照</div>';
+    return;
+  }
+  list.innerHTML = "";
+  versions.forEach((v, i) => {
+    const item = document.createElement("div");
+    item.className = "version-item";
+    const time = new Date(v.ts).toLocaleString("zh-CN", { hour12: false });
+    item.innerHTML = `
+      <div class="version-item-meta">
+        <span class="version-item-label"></span>
+        <span class="version-item-info">${time} · ${v.content.replace(/\s/g, "").length} 字</span>
+      </div>
+      <button class="btn btn-sm" data-restore="${i}">恢复</button>`;
+    item.querySelector(".version-item-label").textContent = v.label || "手动保存";
+    list.appendChild(item);
+  });
+}
+
+$("#btn-versions").addEventListener("click", () => {
+  renderVersions();
+  $("#versions-dialog").showModal();
+});
+
+$("#btn-versions-close").addEventListener("click", () => $("#versions-dialog").close());
+
+$("#btn-version-save").addEventListener("click", () => {
+  snapshot("手动保存");
+  renderVersions();
+});
+
+$("#version-list").addEventListener("click", (e) => {
+  const idx = e.target.dataset.restore;
+  if (idx === undefined) return;
+  const doc = activeDoc();
+  const version = doc.versions[Number(idx)];
+  if (!confirm(`恢复到「${version.label}」(${new Date(version.ts).toLocaleString("zh-CN", { hour12: false })})?\n当前内容会先自动保存为快照。`)) return;
+  snapshot("恢复前的内容");
+  doc.content = version.content;
+  els.content.value = doc.content;
+  touchDoc();
+  $("#versions-dialog").close();
+});
+
+/* ===== Diff 对比视图 ===== */
+
+function tokenize(s) {
+  // 中文按字、英文数字按词、空白与标点单独成段
+  return s.match(/[一-鿿]|[a-zA-Z0-9]+|\s+|./g) || [];
+}
+
+function computeDiff(a, b) {
+  const ta = tokenize(a);
+  const tb = tokenize(b);
+  if (ta.length * tb.length > 4_000_000) return null; // 文本过长,放弃对比
+
+  // LCS 动态规划
+  const m = ta.length, n = tb.length;
+  const dp = Array.from({ length: m + 1 }, () => new Uint32Array(n + 1));
+  for (let i = m - 1; i >= 0; i--) {
+    for (let j = n - 1; j >= 0; j--) {
+      dp[i][j] = ta[i] === tb[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    }
+  }
+
+  // 回溯生成操作序列,合并相邻同类片段
+  const ops = []; // {type: "same"|"del"|"ins", text}
+  const push = (type, text) => {
+    if (ops.length && ops[ops.length - 1].type === type) ops[ops.length - 1].text += text;
+    else ops.push({ type, text });
+  };
+  let i = 0, j = 0;
+  while (i < m && j < n) {
+    if (ta[i] === tb[j]) { push("same", ta[i]); i++; j++; }
+    else if (dp[i + 1][j] >= dp[i][j + 1]) { push("del", ta[i]); i++; }
+    else { push("ins", tb[j]); j++; }
+  }
+  while (i < m) push("del", ta[i++]);
+  while (j < n) push("ins", tb[j++]);
+  return ops;
+}
+
+let diffRendered = false;
+
+function renderDiff() {
+  const diffEl = $("#ai-diff");
+  const ops = computeDiff(lastSource, lastResult);
+  if (!ops) {
+    diffEl.innerHTML = '<div class="ai-error">文本过长,无法生成对比视图。</div>';
+    return;
+  }
+  diffEl.innerHTML = "";
+  for (const op of ops) {
+    const node =
+      op.type === "del" ? document.createElement("del")
+      : op.type === "ins" ? document.createElement("ins")
+      : document.createElement("span");
+    node.textContent = op.text;
+    diffEl.appendChild(node);
+  }
+}
+
+function switchAiTab(tab) {
+  document.querySelectorAll(".ai-tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+  $("#ai-output").hidden = tab !== "result";
+  $("#ai-diff").hidden = tab !== "diff";
+  if (tab === "diff" && !diffRendered) {
+    renderDiff();
+    diffRendered = true;
+  }
+  if (tab === "result") diffRendered = false; // 结果可能更新,下次切换重新计算
+}
+
+document.querySelectorAll(".ai-tab").forEach((btn) => {
+  btn.addEventListener("click", () => switchAiTab(btn.dataset.tab));
 });
 
 /* ===== 服务状态 ===== */

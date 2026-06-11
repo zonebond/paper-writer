@@ -58,6 +58,17 @@
         <button class="tool-btn" data-action="title" title="生成备选标题">🏷️ 拟标题</button>
       </div>
       <div class="toolbar-group">
+        <button class="tool-btn" id="btn-preview" title="Markdown 预览">👁 预览</button>
+        <div class="dropdown">
+          <button class="tool-btn" id="btn-export" title="导出文档">⤓ 导出</button>
+          <div class="dropdown-menu" id="export-menu" hidden>
+            <button data-export="md">Markdown(.md)</button>
+            <button data-export="txt">纯文本(.txt)</button>
+            <button data-export="print">打印 / 存为 PDF</button>
+          </div>
+        </div>
+        <button class="tool-btn" id="btn-versions" title="版本历史">🕘 版本</button>
+        <button class="tool-btn" id="btn-theme" title="切换深色模式">🌓</button>
         <button class="tool-btn tool-btn-accent" id="btn-compose">🪄 AI 创作</button>
       </div>
     </header>
@@ -65,6 +76,7 @@
     <div class="editor-body">
       <input type="text" class="doc-title" id="doc-title" placeholder="无标题文档" autocomplete="off" />
       <textarea class="doc-content" id="doc-content" placeholder="在这里开始写作,或选中一段文字后使用上方的 AI 工具…&#10;&#10;提示:点击「AI 创作」可以从一个主题直接生成全文。" spellcheck="false"></textarea>
+      <div class="doc-preview" id="doc-preview" hidden></div>
     </div>
 
     <footer class="editor-status">
@@ -79,12 +91,17 @@
   <aside class="ai-pane" id="ai-pane" hidden>
     <header class="ai-pane-head">
       <span class="ai-pane-title" id="ai-pane-title">AI 结果</span>
+      <div class="ai-tabs" id="ai-tabs" hidden>
+        <button class="ai-tab active" data-tab="result">结果</button>
+        <button class="ai-tab" data-tab="diff">对比</button>
+      </div>
       <div class="ai-pane-actions">
         <button class="icon-btn" id="btn-ai-stop" title="停止生成" hidden>⏹</button>
         <button class="icon-btn" id="btn-ai-close" title="关闭面板">✕</button>
       </div>
     </header>
     <div class="ai-output" id="ai-output"></div>
+    <div class="ai-output ai-diff" id="ai-diff" hidden></div>
     <footer class="ai-pane-foot" id="ai-pane-foot" hidden>
       <button class="btn btn-primary" id="btn-ai-replace">替换原文</button>
       <button class="btn" id="btn-ai-insert">插入到光标处</button>
@@ -142,6 +159,22 @@
       </div>
     </form>
   </dialog>
+
+  <!-- 版本历史对话框 -->
+  <dialog class="compose-dialog" id="versions-dialog">
+    <div class="compose-form">
+      <h2>🕘 版本历史</h2>
+      <p class="dialog-hint">每次应用 AI 结果前会自动保存快照;也可以手动保存当前版本。</p>
+      <div class="version-list" id="version-list"></div>
+      <div class="compose-actions">
+        <button type="button" class="btn" id="btn-version-save">保存当前为版本</button>
+        <button type="button" class="btn btn-primary" id="btn-versions-close">关闭</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- 打印容器(仅打印时可见) -->
+  <div class="print-area" id="print-area" aria-hidden="true"></div>
 
   <!-- 自定义指令浮层(选中文字后出现) -->
   <div class="selection-bar" id="selection-bar" hidden>
